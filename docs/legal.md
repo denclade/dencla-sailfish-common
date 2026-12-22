@@ -158,6 +158,7 @@ cmake -DDENCLA_LEGAL_DIRECTORY=legal \
 - Personenfelder werden als Text escaped. Templates benutzen nur einfaches HTML
   wie `p`, `h2`, `br`, `b` und `a`; keine Skripte, Bilder oder externen Ressourcen.
   Links öffnen nur nach einem Klick und nur für HTTP(S), `mailto:` und `tel:`.
+  Im Kontaktblock ist nur die E-Mail ein Link, die Telefonnummer bloßer Text.
 - Unterstützte Platzhalter: `@LEGAL_CONTACT_HTML@`, `@LEGAL_PREVIEW_NOTICE@` und
   `@LEGAL_APPLICATION_NAME@`. Kontaktblock und Entwicklungshinweis in beiden
   Vorlagen beibehalten. Die erzeugten HTML-Dateien enthalten absichtlich die

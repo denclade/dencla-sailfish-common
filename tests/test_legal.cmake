@@ -51,7 +51,7 @@ foreach(document impressum datenschutz)
     file(READ "${output}/${document}.html" rendered)
     if(rendered MATCHES "Entwicklungsfassung" OR rendered MATCHES "<img"
             OR NOT rendered MATCHES "&lt;img" OR NOT rendered MATCHES "&amp; Publisher"
-            OR NOT rendered MATCHES "tel:\\+49000123")
+            OR NOT rendered MATCHES "Telefon: \\+49 \\(0\\)000 123" OR rendered MATCHES "tel:")
         message(FATAL_ERROR "Publisher text was not safely rendered into ${document}.")
     endif()
 endforeach()
