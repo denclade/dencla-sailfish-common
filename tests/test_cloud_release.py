@@ -35,7 +35,7 @@ Notify=healthy
 FILES = {
     "containers/quadlets/demo.pod": "[Pod]\nPodName=demo\n",
     "containers/quadlets/demo-pb.container": QUADLET,
-    "containers/pb.Containerfile": "FROM docker.io/library/alpine:3\n",
+    "containers/pb.Containerfile": "FROM docker.io/library/alpine:3\nRUN apk upgrade --no-cache\n",
     "containers/build.env": "PB_VERSION=0.40.6\n",
     "containers/build.env.license": LICENSE,
     "containers/smoke.txt": "GET /api/health 200\nGET /_/ 403\n",
@@ -78,6 +78,16 @@ class Versions(unittest.TestCase):
         for tag in ("v1.1.0", "cloud-v1.1.1", "cloud-1.1.0", "cloud-v1.1.0-rc.1"):
             with self.assertRaises(cr.ReleaseError, msg=tag):
                 cr.assert_tag_matches_version(tag, CFG, "1.1.0")
+
+    def test_next_version(self):
+        for current, how, expected in (
+                ("1.2.3", "patch", "1.2.4"), ("1.2.3", "minor", "1.3.0"), ("1.2.3", "major", "2.0.0"),
+                ("1.2.3", "1.5.0-beta.1", "1.5.0-beta.1"),
+                ("1.1.0-rc.2", "patch", "1.1.0"), ("1.1.0-rc.2", "minor", "1.1.0"),
+                ("1.1.1-rc.2", "minor", "1.2.0"), ("2.0.0-rc.1", "major", "2.0.0"), ("1.1.0-rc.2", "major", "2.0.0")):
+            self.assertEqual(cr.next_version(current, how), expected, f"{current} {how}")
+        with self.assertRaises(cr.ReleaseError):
+            cr.next_version("1.2.3", "path")
 
     def test_validate_tag(self):
         for tag in ("cloud-v1.1.0", "pr-12", "dev", "cloud-v1.0.0-beta.1"):
@@ -128,6 +138,30 @@ class Prepare(Repo):
         self.assertEqual(git(self.root, "cat-file", "-t", tag), "tag")
         self.assertEqual(git(self.root, "rev-parse", f"{tag}^{{commit}}"), git(self.root, "rev-parse", "HEAD"))
         self.assertEqual(git(self.root, "log", "-1", "--format=%s"), "(c) Cloud release 1.1.0")
+
+    def test_patch_counts_up(self):
+        self.assertEqual(cr.prepare_release(self.root, CFG, "patch"), "cloud-v1.0.1")
+
+    def test_dry_run_changes_nothing_and_shows_server_commits(self):
+        cr.prepare_release(self.root, CFG, "patch")
+        for rel in ("README", "server/pb_public/new.html"):
+            self.write(rel, "x")
+            git(self.root, "add", rel)
+            git(self.root, "commit", "-q", "-m", f"change {rel}")
+        head = git(self.root, "rev-parse", "HEAD")
+        result = subprocess.run(
+            [sys.executable, cr.__file__, "prepare", "minor", "--dry-run", "--service", "demo", "--root", self.root],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "1.0.1 -> 1.1.0 (cloud-v1.1.0)\n- change server/pb_public/new.html\n")
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.root, "tag"), "cloud-v1.0.1")
+
+    def test_names_the_push_that_starts_the_workflow(self):
+        git(self.root, "remote", "add", "origin", "git@git.home.example:demo")
+        git(self.root, "remote", "add", "public", "ssh://git.dencla.de/sailfish/demo.git")
+        result = subprocess.run([sys.executable, cr.__file__, "prepare", "patch", "--service", "demo", "--root", self.root],
+                                capture_output=True, text=True, check=True)
+        self.assertIn("git push public main cloud-v1.0.1", result.stdout)
 
     def test_dirty_tree_fails(self):
         self.write("server/pb_public/x.html", "x")
@@ -257,6 +291,14 @@ class Contract(Repo):
             cr.check_contract(self.root, CFG)
         self.assertIn("ReadOnly=true is missing", str(e.exception))
         self.assertIn("Network= is not allowed", str(e.exception))
+
+    def test_runtime_stage_must_upgrade_its_packages(self):
+        # An upgrade in the build stage or a comment does not reach the server.
+        self.write("containers/pb.Containerfile",
+                   "FROM golang:1-alpine AS build\nRUN apk upgrade --no-cache\n"
+                   "FROM alpine:3\n# RUN apk upgrade --no-cache\nRUN apk add --no-cache tzdata\n")
+        with self.assertRaisesRegex(cr.ReleaseError, "pb.Containerfile: the last stage needs"):
+            cr.check_contract(self.root, CFG)
 
     def test_bad_build_env_and_smoke_fail(self):
         self.write("containers/build.env", "# comment\nPB_VERSION=0.40.6\n")

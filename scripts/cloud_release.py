@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Releases of an app's server on d0b (tags cloud-v<version>), the cloud:release:* tasks.
 
-    cloud_release.py prepare <version> --service NAME [options]
+    cloud_release.py prepare <patch|minor|major|version> [--dry-run] --service NAME [options]
         set the version file, commit, tag cloud-v<version>
     cloud_release.py deploy <tag> --service NAME [options]
         check the tagged, clean tree, build deploy/ and dist/<service>-<tag>.tar.zst
@@ -27,8 +27,8 @@ import sys
 from datetime import datetime, timezone
 
 from release_lib import (ReleaseError, assert_clean_worktree, assert_tag_on_head,  # noqa: F401
-                         compare_versions, git, parse_version, regular_files, sha256,
-                         tag_exists, validate_tag, write_sha256sums)
+                         compare_versions, git, next_version, parse_version, regular_files,
+                         release_remote, sha256, tag_exists, validate_tag, write_sha256sums)
 import release_lib
 
 TAG_PREFIX = "cloud-v"
@@ -97,15 +97,28 @@ def assert_tag_matches_version(tag, cfg, version):
 
 # --- prepare -----------------------------------------------------------
 
-def prepare_release(root, cfg, version):
-    parse_version(version)
+def plan_release(root, cfg, request):
+    """(current version, next version, tag) for patch, minor, major or a version; changes nothing."""
     current = read_version(root, cfg)
+    version = next_version(current, request)
     if compare_versions(version, current) <= 0:
         raise ReleaseError(f"{version} is not greater than the current version {current}")
-    assert_clean_worktree(root)
     tag = release_tag(version)
     if tag_exists(root, tag):
         raise ReleaseError(f"tag {tag} already exists")
+    return current, version, tag
+
+
+def server_commits(root, cfg):
+    """What changed on the server since its last tag, one '- <subject>' per line."""
+    last = git(root, "describe", "--tags", "--abbrev=0", "--match", TAG_PREFIX + "*", check=False)
+    paths = [cfg.containers, *(src for src, _ in cfg.includes)]
+    return git(root, "log", "--no-merges", "--format=- %s", f"{last}..HEAD" if last else "HEAD", "--", *paths)
+
+
+def prepare_release(root, cfg, request):
+    _, version, tag = plan_release(root, cfg, request)
+    assert_clean_worktree(root)
     write_version(root, cfg, version)
     git(root, "add", cfg.version_file)
     git(root, "commit", "-q", "-m", f"(c) Cloud release {version}")
@@ -118,6 +131,7 @@ def prepare_release(root, cfg, version):
 BUILD_ENV_LINE = re.compile(r"^[A-Z][A-Z0-9_]*=[A-Za-z0-9._:/+@-]+$")
 SMOKE_LINE = re.compile(r"^GET /\S* [1-5][0-9]{2}( \S.*)?$")
 FORBIDDEN_KEYS = ("Network", "PodmanArgs", "AddCapability", "Sysctl")
+UPGRADE = re.compile(r"\b(apk upgrade --no-cache|apt-get upgrade -y)\b")
 REQUIRED_KEYS = ("ReadOnly=true", "NoNewPrivileges=true", "DropCapability=all", "Notify=healthy")
 
 
@@ -130,6 +144,12 @@ def roles(root, cfg):
     if not found:
         raise ReleaseError(f"no {cfg.containers}/quadlets/{prefix}<role>.container")
     return found
+
+
+def upgrades_packages(containerfile):
+    """Whether the runtime stage (the last FROM) installs the pending package fixes."""
+    stage = re.split(r"(?m)^FROM\b", containerfile)[-1]
+    return any(UPGRADE.search(line) for line in stage.splitlines() if not line.lstrip().startswith("#"))
 
 
 def check_contract(root, cfg):
@@ -155,8 +175,14 @@ def check_contract(root, cfg):
         problems.append(f"{where}/quadlets/{cfg.service}.pod is missing")
     for role in roles(root, cfg):
         name = f"{cfg.service}-{role}.container"
-        if not os.path.isfile(os.path.join(containers, f"{role}.Containerfile")):
+        containerfile = os.path.join(containers, f"{role}.Containerfile")
+        if not os.path.isfile(containerfile):
             problems.append(f"{where}/{role}.Containerfile is missing")
+        else:
+            with open(containerfile, encoding="utf-8") as f:
+                if not upgrades_packages(f.read()):
+                    problems.append(f"{where}/{role}.Containerfile: the last stage needs "
+                                    "RUN apk upgrade --no-cache (or apt-get upgrade -y)")
         with open(os.path.join(quadlets, name), encoding="utf-8") as f:
             lines = f.read().splitlines()
         for key in REQUIRED_KEYS:
@@ -296,7 +322,9 @@ def options(argv):
                     "cloud:release:* and cloud:build tasks; on the command line only the "
                     "command and the version or tag.")
     parser.add_argument("command", choices=("prepare", "deploy", "build"))
-    parser.add_argument("arg", nargs="?", help="prepare: the version; deploy: the tag; build: a tag (default dev)")
+    parser.add_argument("arg", nargs="?", help="prepare: patch, minor, major or the version; deploy: the tag; build: a tag (default dev)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="prepare: only show the next version and the server's commits since the last one")
     parser.add_argument("--service", required=True, help="d0b service = Linux user = pod, e.g. fitfishcloud")
     parser.add_argument("--profile", default="pocketbase", help="MANIFEST profile (default: pocketbase)")
     parser.add_argument("--include", metavar="SRC[:DEST]", action="append", default=[],
@@ -309,6 +337,8 @@ def options(argv):
     parser.add_argument("--runner", choices=("mise", "just"), default="mise")
     parser.add_argument("--root", help="the app's directory (default: the current repository)")
     args = parser.parse_args(argv)
+    if args.dry_run and args.command != "prepare":
+        parser.error("--dry-run belongs to prepare")
     if args.command in ("prepare", "deploy") and not args.arg:
         parser.error(f"{args.command} needs a {'version' if args.command == 'prepare' else 'tag'}")
     return args
@@ -320,12 +350,13 @@ def main(argv):
         root = os.path.abspath(args.root) if args.root else git(os.getcwd(), "rev-parse", "--show-toplevel")
         cfg = Config(args.service, args.profile, args.include, args.version_file,
                      args.containers, args.preflight, args.runner)
-        if args.command == "prepare":
+        if args.command == "prepare" and args.dry_run:
+            current, version, tag = plan_release(root, cfg, args.arg)
+            print(f"{current} -> {version} ({tag})\n{server_commits(root, cfg)}")
+        elif args.command == "prepare":
             tag = prepare_release(root, cfg, args.arg)
-            print(f"commit and tag {tag} created. Next:\n"
-                  f"  mise run cloud:release:deploy -- {tag}\n"
-                  f"  mise run cloud:test:containers\n"
-                  f"  git push origin <branch> && git push origin {tag}")
+            print(f"commit and tag {tag} created. The push starts the release workflow:\n"
+                  f"  git push {release_remote(root)} {git(root, 'branch', '--show-current')} {tag}")
         elif args.command == "deploy":
             print(f"-> {os.path.relpath(deploy_release(root, cfg, args.arg), root)}")
         else:

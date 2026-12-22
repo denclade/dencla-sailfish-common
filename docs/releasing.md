@@ -120,13 +120,19 @@ Server nennt `--profile` und `--include` selbst oder baut sein Bündel
 selbst, hält dann aber Tags und Tasks gleich.
 
 ```sh
-mise run cloud:release:prepare -- 1.1.0          # server/VERSION, Commit "(c) Cloud release 1.1.0", Tag cloud-v1.1.0
-mise run cloud:release:deploy -- cloud-v1.1.0    # prüfen, deploy/ und dist/<service>-cloud-v1.1.0.tar.zst
-mise run cloud:test:containers                   # braucht Podman
-git push origin main && git push origin cloud-v1.1.0
+mise run cloud:release:prepare minor --dry-run   # nächste Version und Server-Commits seit dem letzten Tag
+mise run cloud:release:prepare minor             # server/VERSION, Commit "(c) Cloud release 1.1.0", Tag cloud-v1.1.0
+git push dencla main cloud-v1.1.0                # der Release-Runner baut, testet und hängt das Bündel ans Release
 ```
 
-**`cloud:release:prepare <version>`** bricht ab, wenn die Version kein
+Danach auf d0b `app deploy <service> cloud-v1.1.0`. Das Remote auf
+git.dencla.de heißt in jedem Checkout anders; `prepare` nennt am Ende den
+passenden Push. `cloud:release:deploy` und `cloud:test:containers` (Podman
+oder Docker) laufen auch lokal, für ein Release nötig ist das nicht.
+
+**`cloud:release:prepare <patch|minor|major|version>`** zählt von
+`server/VERSION` weiter; aus einer Vorabversion wird die Version, auf die
+sie zielt (`1.1.0-rc.2` → `1.1.0`). Es bricht ab, wenn die Version kein
 SemVer ist, nicht größer als die in `server/VERSION`, der Baum nicht
 sauber ist oder `cloud-v<version>` schon existiert. Sonst ändert es nur
 `server/VERSION`, committet und taggt. Neue App: `server/VERSION` mit
@@ -168,6 +174,9 @@ vor dem Kopieren und vor dem Packen abgelehnt. Archiv mit GNU tar
 `Image=localhost/<service>-<rolle>:@RELEASE@` und `Pull=never`; es gibt
 `<service>.pod` und `<rolle>.Containerfile`. Verboten sind `Network=`,
 `PodmanArgs=`, `AddCapability=`, `Sysctl=` und Zeilenfortsetzungen.
+Die letzte Stufe jedes Containerfiles bringt mit `apk upgrade --no-cache`
+(oder `apt-get upgrade -y`) die Paketkorrekturen ins Image, die das
+Basis-Image noch nicht hat.
 `build.env` nur `KEY=wert` ohne Kommentare (jede Zeile wird
 `--build-arg`; den Lizenzkopf in `build.env.license`), `smoke.txt` nur
 `GET <pfad> <status> [header]`. Den vollständigen Vertrag (Caddy,
@@ -179,8 +188,22 @@ jede Rolle aus `deploy/` mit `--pull=always` und den `build.env`-Werten
 und startet sie wie auf d0b: `--read-only`, `--cap-drop=all`,
 `no-new-privileges`, UID 1000, Volumes als Wegwerf-tmpfs, keine echten
 Geheimnisse. Es wartet bis 60 s auf den `HealthCmd` und räumt immer auf.
+Ohne Podman nimmt es Docker (so auf dem Release-Runner), `CONTAINER_TOOL`
+legt eins fest.
 
 ### CI (Forgejo)
+
+Die Workflows laufen auf dem gemeinsamen Release-Runner (Label `release`,
+Typ host; d0b-infra, `services/forgejo/docs/runner.md`). Er hat Docker,
+git, curl und zstd, aber weder mise noch Python. Die Organisation des
+Repos muss ihn registriert haben. Eigene Secrets braucht es nicht, das
+Job-Token genügt.
+
+| Skript | Wofür |
+|---|---|
+| `scripts/cloud-runner.sh <task>` | mise-Task der App in einem Container ausführen |
+| `scripts/cloud-test-containers.sh <service>` | Rollen direkt mit dem Docker des Runners testen |
+| `scripts/cloud-publish.sh <service> <tag>` | Archiv und Prüfsumme ans Forgejo-Release hängen; wiederholbar |
 
 `.forgejo/workflows/release.yml` der App:
 
@@ -188,38 +211,50 @@ Geheimnisse. Es wartet bis 60 s auf den `HealthCmd` und räumt immer auf.
 on:
   push:
     tags: ["cloud-v*"]
-env:
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 jobs:
   release:
-    runs-on: docker          # eigener Runner mit Podman, nicht auf d0b
+    runs-on: release
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMMON: 3rdparty/dencla-sailfish-common/scripts
     steps:
-      - uses: https://code.forgejo.org/actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: https://github.com/jdx/mise-action@v2
-      - run: mise run test:release
+      # Ohne Action, die Node auf dem Host bräuchte.
+      - name: Check out the tag with its submodules
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src release-home
+          git -c "http.$GITHUB_SERVER_URL/.extraHeader=Authorization: token $FORGEJO_TOKEN" clone --quiet \
+              --recurse-submodules --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+      - name: Test the release scripts
+        working-directory: src
+        run: $COMMON/cloud-runner.sh test:release
       # Dieselbe Prüfung wie lokal: ein Tag, das nicht zu server/VERSION passt, scheitert.
-      - run: mise run cloud:release:deploy "${{ github.ref_name }}"
-      - run: mise run cloud:test:containers
-      - run: |
-          set -eu
-          mkdir -p release-assets
-          # <service> wörtlich: mise-Variablen gibt es in einem run-Schritt nicht.
-          cp "dist/<service>-${GITHUB_REF_NAME}.tar.zst" "dist/<service>-${GITHUB_REF_NAME}.tar.zst.sha256" release-assets/
-      - uses: https://code.forgejo.org/actions/forgejo-release@v2
-        with:
-          direction: upload
-          release-dir: release-assets
-          token: ${{ secrets.RELEASE_TOKEN }}
+      - name: Check and build the bundle
+        working-directory: src
+        run: $COMMON/cloud-runner.sh cloud:release:deploy "$GITHUB_REF_NAME"
+      - name: Test the containers
+        working-directory: src
+        run: $COMMON/cloud-test-containers.sh <service>
+      - name: Attach the bundle to the release
+        working-directory: src
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGEJO_API: ${{ github.api_url }}
+          FORGEJO_REPOSITORY: ${{ github.repository }}
+        run: $COMMON/cloud-publish.sh <service> "$GITHUB_REF_NAME"
 ```
 
-Für PRs dasselbe mit `mise run cloud:build "pr-${{ github.event.number }}"`
-statt `cloud:release:deploy`, ohne Upload. Sobald `.forgejo/workflows/`
-existiert, ignoriert Forgejo `.github/workflows/`. Runner-Label,
-Actions und Upload auf der eigenen Instanz prüfen; ein lokaler Build
-testet das nicht. Auf d0b holt `app deploy <service> cloud-v<version>`
-das Archiv vom Release.
+Für PRs dasselbe mit `cloud:build "pr-<n>"` statt `cloud:release:deploy`
+und ohne den letzten Schritt. Der Job läuft ohne Container auf dem Runner,
+deshalb nur für Branches des eigenen Repos, nie für Forks:
+`if: github.event.pull_request.head.repo.full_name == github.repository`.
+Ein Push auf `main` startet keinen Workflow. Sobald `.forgejo/workflows/`
+existiert, ignoriert Forgejo `.github/workflows/`.
 
 ## mise-Tasks
 
@@ -246,8 +281,11 @@ run = 'python3 "$DENCLA_COMMON/scripts/cloud_release.py" build "$usage_tag" --se
 run = '"$DENCLA_COMMON/scripts/cloud-test-containers.sh" "$CLOUD_SERVICE"'
 
 [tasks."cloud:release:prepare"]
-usage = 'arg "<version>" help="SemVer without +build, e.g. 1.1.0 or 1.2.0-beta.1"'
-run = 'python3 "$DENCLA_COMMON/scripts/cloud_release.py" prepare "$usage_version" --service "$CLOUD_SERVICE"'
+usage = '''
+arg "<version>" help="patch, minor, major or a version, e.g. 1.2.0-beta.1"
+flag "--dry-run" help="Only show the next version and the server's commits since the last one"
+'''
+run = 'python3 "$DENCLA_COMMON/scripts/cloud_release.py" prepare "$usage_version" ${usage_dry_run:+--dry-run} --service "$CLOUD_SERVICE"'
 
 [tasks."cloud:release:deploy"]
 usage = 'arg "<tag>" help="cloud-v<server/VERSION>, e.g. cloud-v1.1.0"'
