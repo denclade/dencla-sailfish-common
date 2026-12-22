@@ -12,8 +12,8 @@ import tempfile
 import unittest
 
 RELEASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "release.py")
-IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@invalid", "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@invalid", "GIT_CONFIG_GLOBAL": os.devnull}
+# Only the repository's own settings, as on the release runner.
+ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 class Push(unittest.TestCase):
@@ -27,6 +27,9 @@ class Push(unittest.TestCase):
             with open(os.path.join(self.root, path), "w") as f:
                 f.write(content)
         self.git("init", "-q", "-b", "main")
+        # release.py reads the name for rpm/<app>.changes from the configuration.
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@invalid")
         self.git("add", ".")
         self.git("commit", "-q", "-m", "(+) Something new")
         # A private mirror comes first, as in the apps' checkouts.
@@ -37,11 +40,11 @@ class Push(unittest.TestCase):
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.root, check=True, capture_output=True, text=True,
-                              env={**os.environ, **IDENTITY}).stdout
+                              env={**os.environ, **ISOLATED}).stdout
 
     def prepare(self, *args):
         result = subprocess.run([sys.executable, RELEASE, "minor", "--branch", "main", "--skip-checks", *args],
-                                cwd=self.root, capture_output=True, text=True, env={**os.environ, **IDENTITY})
+                                cwd=self.root, capture_output=True, text=True, env={**os.environ, **ISOLATED})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
