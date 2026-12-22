@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Dennis Burgermeister
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the push at the end of scripts/release.py.
+"""Tests for how scripts/release.py talks to the remotes.
 
     python3 -m unittest discover -s tests -p 'test_*release.py'
 """
@@ -16,7 +16,7 @@ RELEASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-class Push(unittest.TestCase):
+class Remotes(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -42,9 +42,12 @@ class Push(unittest.TestCase):
         return subprocess.run(["git", *args], cwd=cwd or self.root, check=True, capture_output=True, text=True,
                               env={**os.environ, **ISOLATED}).stdout
 
-    def prepare(self, *args):
-        result = subprocess.run([sys.executable, RELEASE, "minor", "--branch", "main", "--skip-checks", *args],
-                                cwd=self.root, capture_output=True, text=True, env={**os.environ, **ISOLATED})
+    def run_release(self, *args, **env):
+        return subprocess.run([sys.executable, RELEASE, "minor", "--branch", "main", "--skip-checks", *args],
+                              cwd=self.root, capture_output=True, text=True, env={**os.environ, **ISOLATED, **env})
+
+    def prepare(self, *args, **env):
+        result = self.run_release(*args, **env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
@@ -56,6 +59,27 @@ class Push(unittest.TestCase):
         self.prepare("--push")
         self.assertEqual(self.git("tag", cwd=self.public), "v1.1.0\n")
         self.assertEqual(self.git("tag", cwd=self.mirror), "")
+
+    def test_refuses_a_branch_behind_the_release_remote(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "elsewhere")
+        self.git("push", "-q", "dencla", "main")
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        result = self.run_release("--dry-run")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("behind dencla/main", result.stdout + result.stderr)
+
+    def test_unreachable_remote_is_a_notice_without_questions(self):
+        log = os.path.join(os.path.dirname(self.root), "ssh")
+        with open(log + ".sh", "w") as f:
+            f.write(f'#!/bin/sh\necho "$@" >>{log}\nexit 255\n')
+        os.chmod(log + ".sh", 0o755)
+        self.git("remote", "set-url", "origin", "git@mirror.invalid:app")
+        self.git("remote", "set-url", "dencla", "ssh://git@git.dencla.de/app.git")
+        self.assertIn("! dencla unreachable", self.prepare("--dry-run", GIT_SSH_COMMAND=log + ".sh"))
+        with open(log) as f:
+            calls = f.read()
+        self.assertIn("BatchMode=yes", calls)
+        self.assertNotIn("mirror.invalid", calls)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ the delivery is built afterwards by app_release.py (release:deploy, see
 docs/releasing.md). Select
 --runner mise for mise tasks; existing just recipes remain supported:
 
-  1. check: on the release branch, clean tree, not behind origin, every
+  1. check: on the release branch, clean tree, not behind git.dencla.de, every
      --require-release submodule at a tagged release, the tag still free
   2. run required --preflight tasks, then optional --test tasks
   3. set the version -- the .spec's Version (the one source the build
@@ -91,6 +91,17 @@ class Repo:
         if check and result.returncode != 0:
             die(f"git {' '.join(args)}: {result.stderr.strip()}")
         return result.stdout.rstrip("\n") if result.returncode == 0 else None
+
+    def fetch(self, remote):
+        """Whether the remote's branches and tags could be fetched. Never asks
+        for a host key or a password: a sandbox may not reach the remote."""
+        ssh = os.environ.get("GIT_SSH_COMMAND") or self.git("config", "core.sshCommand", check=False) or "ssh"
+        # --no-recurse-submodules: only this repository's own refs matter here, and
+        # a submodule that is not checked out would otherwise fail the whole fetch.
+        return subprocess.run(["git", "fetch", "--quiet", "--tags", "--no-recurse-submodules", remote],
+                              cwd=self.root, capture_output=True, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                                   "GIT_SSH_COMMAND": f"{ssh} -o BatchMode=yes -o ConnectTimeout=10"}).returncode == 0
 
     def read(self, path):
         with open(os.path.join(self.root, path), encoding="utf-8") as f:
@@ -348,14 +359,14 @@ def main(argv):
                 f"  Release it first, move the submodule pointer to its tag, then release here.")
         extra_lines.append(f"{words['core']}: {os.path.basename(path)} {tag}")
 
-    # --no-recurse-submodules: only this repository's own refs matter here, and
-    # a submodule that is not checked out would otherwise fail the whole fetch.
-    if repo.git("fetch", "--quiet", "--tags", "--no-recurse-submodules", "origin", check=False) is None:
-        print(f"! origin unreachable -- whether {args.branch} is up to date stays unchecked.")
+    # The remote the release is pushed to; origin may be a private mirror.
+    remote = release_remote(root)
+    if not repo.fetch(remote):
+        print(f"! {remote} unreachable -- whether {args.branch} is up to date stays unchecked.")
     else:
-        behind = repo.git("rev-list", "--count", f"HEAD..origin/{args.branch}", check=False)
+        behind = repo.git("rev-list", "--count", f"HEAD..{remote}/{args.branch}", check=False)
         if behind and behind != "0":
-            die(f"{args.branch} is {behind} commit(s) behind origin/{args.branch}. Pull first.")
+            die(f"{args.branch} is {behind} commit(s) behind {remote}/{args.branch}. Pull first.")
 
     spec_version = current_version(repo, spec, args.mirror_version)
     # A spec that still says "0.1" from the SDK template is no X.Y.Z -- read
@@ -419,8 +430,8 @@ def main(argv):
     repo.git("tag", "--annotate", tag, "--cleanup=verbatim", "-m", f"{name} {next_version}\n\n{notes}")
     print(f"\n✓ {name} {next_version}: commit and tag {tag} created.")
 
-    # The remote whose push starts the release workflow, as for the server.
-    command = ["push", release_remote(repo.root), args.branch, tag]
+    # This push starts the release workflow, as for the server.
+    command = ["push", remote, args.branch, tag]
     if args.push:
         repo.git(*command)
         print(f"✓ pushed: {args.branch} and {tag}")
