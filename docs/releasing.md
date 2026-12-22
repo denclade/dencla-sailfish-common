@@ -18,7 +18,7 @@ Task-Namen: [mise-tasks.md](mise-tasks.md).
 | vorbereiten | `release:prepare` (`scripts/release.py`) | `cloud:release:prepare` (`scripts/cloud_release.py`) |
 | ausliefern | `release:deploy` (`scripts/app_release.py`) | `cloud:release:deploy` (`scripts/cloud_release.py`) |
 | Lieferung | `dist/<app>-<tag>/` | `dist/<service>-<tag>.tar.zst` + `.sha256` |
-| CI | – | Tag `cloud-v*` → Anhang am Forgejo-Release |
+| CI | Tag `v*` → Lieferung am Forgejo-Release | Tag `cloud-v*` → Anhang am Forgejo-Release |
 
 1. **Eine Versionsquelle.** Alles andere leitet sich daraus ab. Von Hand
    wird keine Version geändert, nur über `prepare`.
@@ -36,18 +36,23 @@ Task-Namen: [mise-tasks.md](mise-tasks.md).
    der Build den Baum nicht verändert hat. Neu bauen ohne Versionswechsel:
    dasselbe Tag noch einmal. Nach einer Änderung braucht es eine höhere
    Version.
-6. **Nichts wird automatisch veröffentlicht.** Kein Push, kein Upload,
-   kein `app deploy`. Tags einzeln pushen (`git push origin <tag>`, nie
-   `--tags`); ein gepushtes Tag wird nie verschoben.
+6. **Der Tag-Push veröffentlicht.** Kein Task pusht, lädt hoch oder ruft
+   `app deploy` auf; erst das gepushte Tag startet den Release-Runner,
+   der baut und das Ergebnis ans Forgejo-Release hängt. Tags einzeln
+   pushen (`git push dencla <tag>`, nie `--tags`); ein gepushtes Tag wird
+   nie verschoben.
 
 ## App-Release
 
 ```sh
 mise run release:prepare -- minor --dry-run   # neue Version und Changelog-Abschnitt zeigen
 mise run release:prepare -- minor             # Prüfungen, Version, Changelog, Commit, Tag v0.10.0
-mise run release:deploy -- v0.10.0            # Lieferung nach dist/harbour-<app>-v0.10.0/
-git push origin main && git push origin v0.10.0
+git push dencla main v0.10.0                  # der Release-Runner baut die RPMs und hängt sie ans Release
 ```
+
+`dencla` ist das Remote auf git.dencla.de. `mise run release:deploy --
+v0.10.0` baut dieselbe Lieferung lokal nach `dist/harbour-<app>-v0.10.0/`;
+für ein Release nötig ist das nicht.
 
 **`release:prepare`** (`scripts/release.py`, `--help` listet alle
 Optionen) erhöht `Version:` in der `.spec`, setzt `Release:` auf 1,
@@ -98,8 +103,8 @@ fehlt oder eine Lizenzdatei nennt, die das Paket nicht oder leer
 enthält. So prüft `release:deploy` den Inhalt, der wirklich ausgeliefert
 wird, nicht nur die lokale Konfiguration (`check:legal`).
 
-Den Ordner als Release-Artefakt anbieten. App-Tag und Submodul-Commits
-müssen in den öffentlichen Repositories liegen.
+App-Tag und Submodul-Commits müssen in den öffentlichen Repositories
+liegen, bevor das Tag gepusht wird: Der Runner holt sie von dort.
 
 **Version in der App.** CMake liest die `.spec` (das RPM übergibt
 `-DAPP_VERSION=%{version}`, jeder andere Build hängt `-dev` an), `main()`
@@ -191,19 +196,94 @@ Geheimnisse. Es wartet bis 60 s auf den `HealthCmd` und räumt immer auf.
 Ohne Podman nimmt es Docker (so auf dem Release-Runner), `CONTAINER_TOOL`
 legt eins fest.
 
-### CI (Forgejo)
+## CI (Forgejo)
 
 Die Workflows laufen auf dem gemeinsamen Release-Runner (Label `release`,
 Typ host; d0b-infra, `services/forgejo/docs/runner.md`). Er hat Docker,
 git, curl und zstd, aber weder mise noch Python. Die Organisation des
-Repos muss ihn registriert haben. Eigene Secrets braucht es nicht, das
-Job-Token genügt.
+Repos muss ihn registriert haben. Zum Veröffentlichen genügt das
+Job-Token. Der Titel eines Releases ist sein Tag (`v1.1.0`,
+`cloud-v1.1.0`), denn App und Server können dieselbe Version haben.
+
+### App
+
+| Datei | Wofür |
+|---|---|
+| `release/Dockerfile` | Build-Umgebung: Platform SDK mit den Targets aller drei Architekturen, mise, die `BuildRequires` der `.spec` |
+| `release/sfdk` | Ersatz für `sfdk` darin: Der Container ist selbst die Build-Engine, deshalb laufen Skripte und Tasks der App unverändert |
+| `scripts/app-runner.sh <tag>` | auf dem Runner: Image bauen, `release:deploy` im Container ausführen (`app-runner-build.sh`), Lieferung nach `dist/` holen; `--snapshot` baut HEAD ohne Tag |
+| `scripts/app-publish.sh <tag>` | die drei RPMs, das Quellarchiv und `SHA256SUMS` ans Forgejo-Release hängen; Text ist die Tag-Nachricht; wiederholbar |
+
+Einmalig einrichten:
+
+1. **Actions-Secret `SAILFISH_PROVIDER_JSON`** in der Organisation, Inhalt
+   von `legal/provider.local.json` ([legal.md](legal.md)). Die Angaben
+   erscheinen im RPM, aber weder im Git noch im Quellarchiv.
+2. **Benutzer-IDs des Runners.** Jollas SDK enthält Dateien der IDs 100000
+   und 500000. In einem unprivilegierten LXC-Container bricht Docker sonst
+   mit `failed to Lchown … invalid argument` ab; die Zuordnung beschreibt
+   nobo, `clients/sailfish/docs/releasing.md`. Beide Images haben dieselbe
+   Basis, auf einem Runner, der nobo baut, ist nichts zu tun.
+
+Der erste Lauf lädt rund 5 GB, danach liegt die Basis auf dem Runner. Eine
+neue SDK-Version ändert Tag, Digest und Target-Namen im Dockerfile, in
+eigenem Commit. **Probelauf:** *Actions → app-release → Workflow
+ausführen* baut und prüft den Zweig wie ein Release und veröffentlicht
+nichts.
+
+`.forgejo/workflows/app-release.yml`, in jeder App gleich:
+
+```yaml
+name: app-release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: release
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMMON: 3rdparty/dencla-sailfish-common/scripts
+    steps:
+      # Without an action: a runner of type host needs no Node then.
+      - name: Check out the tag with its submodules
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src
+          git -c "http.$GITHUB_SERVER_URL/.extraHeader=Authorization: token $FORGEJO_TOKEN" clone --quiet \
+              --recurse-submodules --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+      # The same checks as locally: a tag that does not match the .spec fails.
+      - name: Build and check the packages
+        working-directory: src
+        env:
+          BUILD: ${{ github.ref_type == 'tag' && github.ref_name || '--snapshot' }}
+          SAILFISH_PROVIDER_JSON: ${{ secrets.SAILFISH_PROVIDER_JSON }}
+        run: $COMMON/app-runner.sh "$BUILD"
+      - name: Attach the packages to the release
+        if: github.ref_type == 'tag'
+        working-directory: src
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGEJO_API: ${{ github.api_url }}
+          FORGEJO_REPOSITORY: ${{ github.repository }}
+        run: $COMMON/app-publish.sh "$GITHUB_REF_NAME"
+```
+
+### Server
 
 | Skript | Wofür |
 |---|---|
 | `scripts/cloud-runner.sh <task>` | mise-Task der App in einem Container ausführen |
 | `scripts/cloud-test-containers.sh <service>` | Rollen direkt mit dem Docker des Runners testen |
-| `scripts/cloud-publish.sh <service> <tag>` | Archiv und Prüfsumme ans Forgejo-Release hängen; Titel ist das Tag (`cloud-v1.1.0`, App und Server können dieselbe Version haben), Text sind die Server-Commits, die `cloud:release:prepare` in die Tag-Nachricht schreibt; wiederholbar |
+| `scripts/cloud-publish.sh <service> <tag>` | Archiv und Prüfsumme ans Forgejo-Release hängen; Text sind die Server-Commits, die `cloud:release:prepare` in die Tag-Nachricht schreibt; wiederholbar |
 
 `.forgejo/workflows/release.yml` der App:
 
@@ -307,12 +387,13 @@ Abgedeckt: gültige und ungültige Versionen und Tags, Präzedenz
 kleinere Version, vorhandenes Tag scheitern), App-Lieferung mit
 Submodul-Quellarchiv und Ersatz für das SDK, Server-Bündel (nur
 versionierte Dateien, `SHA256SUMS` vollständig, Links abgelehnt,
-Vertrag).
+Vertrag), die CI-Skripte gegen ein nachgebautes Forgejo und Docker. Das
+Image selbst prüft nur ein Probelauf auf dem Runner.
 
 ## Was Agents nicht tun dürfen
 
 - Kein `git push`, kein Upload, kein `app deploy` ohne ausdrücklichen
-  Auftrag.
+  Auftrag. Ein gepushtes Tag veröffentlicht.
 - Keine Version von Hand setzen; nur über `release:prepare` bzw.
   `cloud:release:prepare`.
 - `deploy` nicht mit schmutzigem Baum erzwingen (Stash, Prüfung

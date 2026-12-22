@@ -115,7 +115,7 @@ Apps kopieren: dann gehört sie hierher.
 | `scripts/app_release.py` | `release:deploy` |
 | `scripts/cloud_release.py` | `cloud:build`, `cloud:release:prepare`, `cloud:release:deploy` |
 | `scripts/cloud-test-containers.sh` | `cloud:test:containers` |
-| `scripts/cloud-runner.sh`, `scripts/cloud-publish.sh` | nur der Release-Workflow ([releasing.md](releasing.md#ci-forgejo)) |
+| `scripts/app-runner.sh`, `scripts/app-publish.sh`, `scripts/cloud-runner.sh`, `scripts/cloud-publish.sh` | nur die Release-Workflows ([releasing.md](releasing.md#ci-forgejo)) |
 | `scripts/pb-get.sh` | `cloud:get` |
 | `scripts/rpm-payload-check.py` | `check:rpm` |
 | `scripts/capture-screenshot.py` | `dev:screenshot` |

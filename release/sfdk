@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Dennis Burgermeister
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Stands in for sfdk in the release image (Dockerfile), which is the build
+# engine itself. Only the two forms the apps' scripts use:
+#
+#   sfdk engine exec <command...>
+#   sfdk -c target=<target> build|check ...
+#
+# mb2 would name the package after the latest git tag; the version is the
+# spec's, which release:prepare writes.
+set -eu
+
+case "${1:-} ${2:-}" in
+    "engine exec")
+        shift 2
+        exec "$@"
+        ;;
+    "-c target="?*)
+        target=${2#target=}
+        shift 2
+        exec mb2 --no-fix-version --target "$target" "$@"
+        ;;
+esac
+echo "sfdk (release image): unsupported call: $*" >&2
+exit 2
