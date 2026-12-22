@@ -118,11 +118,13 @@ def server_commits(root, cfg):
 
 def prepare_release(root, cfg, request):
     _, version, tag = plan_release(root, cfg, request)
+    changes = server_commits(root, cfg) or "- No changes to the server."
     assert_clean_worktree(root)
     write_version(root, cfg, version)
     git(root, "add", cfg.version_file)
     git(root, "commit", "-q", "-m", f"(c) Cloud release {version}")
-    git(root, "tag", "--annotate", tag, "-m", f"{cfg.service} {version}")
+    # The changes in the message become the text of the Forgejo release (cloud-publish.sh).
+    git(root, "tag", "--annotate", tag, "--cleanup=verbatim", "-m", f"{cfg.service} {version}\n\n{changes}")
     return tag
 
 

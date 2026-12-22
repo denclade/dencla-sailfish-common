@@ -8,7 +8,8 @@
 #   cloud-publish.sh <service> cloud-v<version>      (from the app's root)
 #
 # Only dist/<service>-<tag>.tar.zst and its .sha256, both from
-# cloud:release:deploy. Creates the release unless it exists. Repeatable: a
+# cloud:release:deploy. Creates the release unless it exists, with the
+# changes from the tag's message as its text. Repeatable: a
 # complete release stays as it is; if a broken run left one of the two files,
 # both are replaced, because a new build has another checksum.
 #
@@ -46,13 +47,20 @@ request() {
         || die "$method $url failed: no answer"
 }
 
+# Turns the text on stdin into the inside of a JSON string.
+json_text() {
+    tr -d '\000-\010\013-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk '{ printf "%s\\n", $0 }'
+}
+
 releases="$FORGEJO_API/repos/$FORGEJO_REPOSITORY/releases"
 request GET "$releases/tags/$tag"
 if [[ $status == 404 ]]; then
     prerelease=false
     [[ $tag != *-v*-* ]] || prerelease=true
+    body="$(git tag --list --format='%(contents:body)' "$tag")"
+    body="$(printf '%s\n' "${body:+$body$'\n'}" "Server bundle for d0b: app deploy $service $tag" | sed '/./,$!d' | json_text)"
     request POST "$releases" -H 'Content-Type: application/json' \
-        --data "{\"tag_name\":\"$tag\",\"name\":\"$service ${tag#cloud-v}\",\"body\":\"Server bundle for d0b: app deploy $service $tag\",\"prerelease\":$prerelease}"
+        --data "{\"tag_name\":\"$tag\",\"name\":\"$service ${tag#cloud-v}\",\"body\":\"$body\",\"prerelease\":$prerelease}"
     [[ $status == 201 ]] || die "creating the release $tag failed (HTTP $status): $(cat "$work/body")"
 elif [[ $status != 200 ]]; then
     die "looking up the release $tag failed (HTTP $status): $(cat "$work/body")"

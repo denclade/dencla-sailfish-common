@@ -72,6 +72,10 @@ class Publish(unittest.TestCase):
             f.write("bundle")
         with open(os.path.join(self.root, "dist", ARCHIVE + ".sha256"), "w") as f:
             f.write(f"{hashlib.sha256(b'bundle').hexdigest()}  {ARCHIVE}\n")
+        for command in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                        ["tag", "-a", TAG, "--cleanup=verbatim", "-m", 'demo 1.1.0\n\n- (f) "Quoted" and C:\\path']):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-c", "commit.gpgSign=false",
+                            "-c", "tag.gpgSign=false", *command], cwd=self.root, check=True)
         self.server = HTTPServer(("127.0.0.1", 0), Forgejo)
         self.server.state = self.state = {"release": None, "assets": {}, "calls": [], "last_id": 10}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -89,6 +93,8 @@ class Publish(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.state["release"]["tag_name"], TAG)
         self.assertFalse(self.state["release"]["prerelease"])
+        self.assertEqual(self.state["release"]["body"].splitlines(),
+                         ['- (f) "Quoted" and C:\\path', "", f"Server bundle for d0b: app deploy demo {TAG}"])
         self.assertEqual(sorted(self.state["assets"].values()), [ARCHIVE, ARCHIVE + ".sha256"])
 
     def test_complete_release_stays(self):

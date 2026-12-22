@@ -139,6 +139,19 @@ class Prepare(Repo):
         self.assertEqual(git(self.root, "rev-parse", f"{tag}^{{commit}}"), git(self.root, "rev-parse", "HEAD"))
         self.assertEqual(git(self.root, "log", "-1", "--format=%s"), "(c) Cloud release 1.1.0")
 
+    def test_tag_message_lists_the_server_commits(self):
+        cr.prepare_release(self.root, CFG, "patch")
+        for rel in ("README", "server/pb_public/new.html"):
+            self.write(rel, "x")
+            git(self.root, "add", rel)
+            git(self.root, "commit", "-q", "-m", f"change {rel}")
+        tag = cr.prepare_release(self.root, CFG, "patch")
+        self.assertEqual(git(self.root, "tag", "--list", "--format=%(contents)", tag),
+                         "demo 1.0.2\n\n- change server/pb_public/new.html")
+        # A release without server commits still says so.
+        tag = cr.prepare_release(self.root, CFG, "patch")
+        self.assertIn("- No changes to the server.", git(self.root, "tag", "--list", "--format=%(contents)", tag))
+
     def test_patch_counts_up(self):
         self.assertEqual(cr.prepare_release(self.root, CFG, "patch"), "cloud-v1.0.1")
 
