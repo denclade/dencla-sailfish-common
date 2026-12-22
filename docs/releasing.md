@@ -203,7 +203,7 @@ Job-Token genügt.
 |---|---|
 | `scripts/cloud-runner.sh <task>` | mise-Task der App in einem Container ausführen |
 | `scripts/cloud-test-containers.sh <service>` | Rollen direkt mit dem Docker des Runners testen |
-| `scripts/cloud-publish.sh <service> <tag>` | Archiv und Prüfsumme ans Forgejo-Release hängen; Text des Releases sind die Server-Commits, die `cloud:release:prepare` in die Tag-Nachricht schreibt; wiederholbar |
+| `scripts/cloud-publish.sh <service> <tag>` | Archiv und Prüfsumme ans Forgejo-Release hängen; Titel ist das Tag (`cloud-v1.1.0`, App und Server können dieselbe Version haben), Text sind die Server-Commits, die `cloud:release:prepare` in die Tag-Nachricht schreibt; wiederholbar |
 
 `.forgejo/workflows/release.yml` der App:
 

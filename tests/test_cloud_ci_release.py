@@ -92,6 +92,8 @@ class Publish(unittest.TestCase):
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.state["release"]["tag_name"], TAG)
+        # App and server may have the same version; only the tag tells them apart.
+        self.assertEqual(self.state["release"]["name"], TAG)
         self.assertFalse(self.state["release"]["prerelease"])
         self.assertEqual(self.state["release"]["body"].splitlines(),
                          ['- (f) "Quoted" and C:\\path', "", f"Server bundle for d0b: app deploy demo {TAG}"])

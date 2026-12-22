@@ -60,7 +60,7 @@ if [[ $status == 404 ]]; then
     body="$(git tag --list --format='%(contents:body)' "$tag")"
     body="$(printf '%s\n' "${body:+$body$'\n'}" "Server bundle for d0b: app deploy $service $tag" | sed '/./,$!d' | json_text)"
     request POST "$releases" -H 'Content-Type: application/json' \
-        --data "{\"tag_name\":\"$tag\",\"name\":\"$service ${tag#cloud-v}\",\"body\":\"$body\",\"prerelease\":$prerelease}"
+        --data "{\"tag_name\":\"$tag\",\"name\":\"$tag\",\"body\":\"$body\",\"prerelease\":$prerelease}"
     [[ $status == 201 ]] || die "creating the release $tag failed (HTTP $status): $(cat "$work/body")"
 elif [[ $status != 200 ]]; then
     die "looking up the release $tag failed (HTTP $status): $(cat "$work/body")"
