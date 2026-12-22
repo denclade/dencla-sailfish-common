@@ -36,6 +36,8 @@ import re
 import subprocess
 import sys
 
+from release_lib import release_remote
+
 # Which changelog heading a commit prefix belongs under, in the order
 # Keep a Changelog lists them. Set per app with --lang (the apps whose
 # changelog is written in German) or, for a single wording, --heading.
@@ -417,16 +419,14 @@ def main(argv):
     repo.git("tag", "--annotate", tag, "--cleanup=verbatim", "-m", f"{name} {next_version}\n\n{notes}")
     print(f"\n✓ {name} {next_version}: commit and tag {tag} created.")
 
-    commands = [["push", "origin", args.branch], ["push", "origin", tag]]
+    # The remote whose push starts the release workflow, as for the server.
+    command = ["push", release_remote(repo.root), args.branch, tag]
     if args.push:
-        for command in commands:
-            repo.git(*command)
+        repo.git(*command)
         print(f"✓ pushed: {args.branch} and {tag}")
     else:
-        print("\nTo publish (a pushed tag stays as it is):")
-        for command in commands:
-            print("  git " + " ".join(command))
-        print("\nBuild the RPM with the application's SDK build task.")
+        print("\nThe push starts the app-release workflow (a pushed tag stays as it is):\n"
+              f"  git {' '.join(command)}")
 
 
 if __name__ == "__main__":
