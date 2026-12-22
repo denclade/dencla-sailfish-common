@@ -57,6 +57,23 @@ def compare_versions(a, b):
     return -1 if len(pa) < len(pb) else 1
 
 
+def next_version(current, how):
+    """patch, minor and major count up from current; a full version stays.
+
+    From a pre-release, the level it leads to is the version itself:
+    1.1.0-rc.2 with patch or minor -> 1.1.0.
+    """
+    major, minor, patch, pre = parse_version(current)
+    if how == "major":
+        return f"{major}.0.0" if pre and minor == patch == 0 else f"{major + 1}.0.0"
+    if how == "minor":
+        return f"{major}.{minor}.0" if pre and patch == 0 else f"{major}.{minor + 1}.0"
+    if how == "patch":
+        return f"{major}.{minor}.{patch}" if pre else f"{major}.{minor}.{patch + 1}"
+    parse_version(how)
+    return how
+
+
 def validate_tag(tag):
     # Same rule as d0b: cannot leave a path, fits a MANIFEST.
     if not TAG.match(tag):
@@ -77,6 +94,15 @@ def git(root, *args, check=True):
     if check and result.returncode != 0:
         raise ReleaseError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def release_remote(root):
+    """The remote whose push starts the release workflow: the one on git.dencla.de."""
+    for line in (git(root, "remote", "-v") or "").splitlines():
+        name, url, kind = line.split()
+        if kind == "(push)" and "git.dencla.de" in url:
+            return name
+    return "dencla"
 
 
 def assert_clean_worktree(root):
