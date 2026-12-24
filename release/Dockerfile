@@ -30,6 +30,26 @@ RUN curl --proto '=https' --tlsv1.2 -sSfLo mise \
     && sudo install -m 755 mise /usr/local/bin/mise \
     && rm mise
 
+# The toolchain of an app with a Rust core, in the version its
+# rust-toolchain.toml pins (scripts/rust-version.sh); engine-cargo.sh looks for
+# it here. The SDK is a 32-bit userland, hence the i686 host; rustup-init needs
+# libatomic, which the image lacks.
+ARG RUST_VERSION=
+ARG RUSTUP_VERSION=1.29.4
+ARG RUSTUP_SHA256=09a2d27c8ff885f355a83bf66cd1a40954db00515a6951dc47fae9512a3f9f78
+RUN if [ -n "$RUST_VERSION" ]; then \
+        sudo zypper --non-interactive install libatomic \
+        && sudo rm -rf /var/cache/zypp/* \
+        && curl --proto '=https' --tlsv1.2 -sSfo rustup-init \
+            "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/i686-unknown-linux-gnu/rustup-init" \
+        && echo "$RUSTUP_SHA256  rustup-init" | sha256sum -c - \
+        && chmod +x rustup-init \
+        && ./rustup-init -y --no-modify-path --profile minimal \
+            --default-host i686-unknown-linux-gnu --default-toolchain "$RUST_VERSION" \
+            --target aarch64-unknown-linux-gnu,armv7-unknown-linux-gnueabihf \
+        && rm rustup-init; \
+    fi
+
 # This container is the build engine: the apps' scripts call sfdk as on a
 # developer's machine, and the stand-in runs the command on the spot.
 COPY sfdk /opt/sailfish-sdk/bin/sfdk

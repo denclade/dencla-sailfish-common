@@ -64,6 +64,7 @@ class Publish(PublishTest):
 
     def test_refuses_server_tags_and_incomplete_or_damaged_deliveries(self):
         self.assertIn("no app release tag", self.publish("cloud-v1.1.0").stderr)
+        self.assertIn("no app release tag", self.publish("1.1.0").stderr)
         self.write(f"{DIST}/{FILES[0]}", "changed")
         self.assertIn("does not match", self.publish().stderr)
         os.remove(os.path.join(self.root, DIST, FILES[0]))
@@ -130,10 +131,10 @@ class Runner(unittest.TestCase):
                                "-c", "tag.gpgSign=false", *args], cwd=self.app, check=True, capture_output=True,
                               text=True).stdout
 
-    def build(self, argument, provider='{"name": "x"}'):
+    def build(self, argument, provider='{"name": "x"}', **env):
         return subprocess.run([os.path.join(SCRIPTS, "app-runner.sh"), argument], cwd=self.app, capture_output=True,
                               text=True, env={**os.environ, "FAKE": self.fake, "SAILFISH_PROVIDER_JSON": provider,
-                                              "PATH": f"{self.fake}:{os.environ['PATH']}"})
+                                              "PATH": f"{self.fake}:{os.environ['PATH']}", **env})
 
     def calls(self):
         path = os.path.join(self.fake, "calls")
@@ -148,6 +149,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(os.listdir(os.path.join(self.app, DIST))), ["SHA256SUMS", "demo.rpm"])
         self.assertIn("--build-arg BUILD_REQUIRES=cmake pkgconfig(sailfishapp)  ", self.calls())
+        self.assertIn("--build-arg RUST_VERSION= ", self.calls())
         self.assertIn("rm -f container1", self.calls())
 
     def test_publisher_details_reach_only_the_private_file(self):
@@ -160,6 +162,25 @@ class Runner(unittest.TestCase):
         self.assertIn(f"mise run release:deploy {TAG} secret=unset", self.calls())
         self.assertNotIn('"name"', self.calls())
         self.assertEqual(os.listdir(os.path.join(self.app, "legal")), ["README.md"])
+
+    def test_app_in_a_monorepo_with_a_rust_core(self):
+        tag = "sailfish-v1.1.0"
+        root = self.app
+        os.makedirs(os.path.join(root, "clients/sailfish"))
+        for name in ("rpm", "legal", ".gitignore"):
+            self.git("mv", name, "clients/sailfish/")
+        os.makedirs(os.path.join(root, "crates"))
+        with open(os.path.join(root, "crates/rust-toolchain.toml"), "w") as f:
+            f.write('[toolchain]\nchannel = "1.99.0"\n')
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "monorepo")
+        self.app = os.path.join(root, "clients/sailfish")
+        result = self.build("--snapshot", RELEASE_TAG_PREFIX="sailfish-v")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.app, f"dist/harbour-demo-{tag}"))),
+                         ["SHA256SUMS", "demo.rpm"])
+        self.assertIn("--build-arg RUST_VERSION=1.99.0 ", self.calls())
+        self.assertTrue(os.path.isdir(os.path.join(self.fake, "home/src/crates")))
 
     def test_snapshot_needs_no_tag_and_leaves_none(self):
         result = self.build("--snapshot")

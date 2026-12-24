@@ -5,11 +5,12 @@
 # Attaches the delivery of an app release to its Forgejo release, the last
 # step of the app's app-release workflow (docs/releasing.md, "CI"):
 #
-#   app-publish.sh v<version>      (from the app's root)
+#   app-publish.sh <tag>      (from the app's root)
 #
 # Exactly what release:deploy puts into dist/<app>-<tag>/: one RPM per
-# architecture, the source archive and SHA256SUMS. Environment and behaviour:
-# forgejo-release.sh.
+# architecture, the source archive and SHA256SUMS. RELEASE_TAG_PREFIX is what
+# precedes the version in the tag (default v). Further environment and
+# behaviour: forgejo-release.sh.
 set -euo pipefail
 
 die() {
@@ -17,13 +18,15 @@ die() {
     exit 1
 }
 
-[[ $# -eq 1 ]] || die "usage: $0 v<version>"
+[[ $# -eq 1 ]] || die "usage: $0 <tag>"
 tag="$1"
-[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "'$tag' is no app release tag (v<version>)"
+prefix="${RELEASE_TAG_PREFIX:-v}"
+version="${tag#"$prefix"}"
+[[ $tag == "$prefix$version" && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+    || die "'$tag' is no app release tag ($prefix<version>)"
 specs=(rpm/*.spec)
 [[ ${#specs[@]} -eq 1 && -f ${specs[0]} ]] || die "expected exactly one rpm/*.spec; run it from the app's root"
 app="$(basename "${specs[0]}" .spec)"
-version="${tag#v}"
 release="$(awk '$1 == "Release:" { print $2; exit }' "${specs[0]}")"
 dist="dist/$app-$tag"
 files=("$app-$version-$release".{aarch64,armv7hl,i486}.rpm "$app-$version-source.tar.bz2")

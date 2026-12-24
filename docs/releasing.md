@@ -209,7 +209,7 @@ Job-Token. Der Titel eines Releases ist sein Tag (`v1.1.0`,
 
 | Datei | Wofür |
 |---|---|
-| `release/Dockerfile` | Build-Umgebung: Platform SDK mit den Targets aller drei Architekturen, mise, die `BuildRequires` der `.spec` |
+| `release/Dockerfile` | Build-Umgebung: Platform SDK mit den Targets aller drei Architekturen, mise, die `BuildRequires` der `.spec`, bei einem Rust-Kern die Toolchain aus `rust-toolchain.toml` |
 | `release/sfdk` | Ersatz für `sfdk` darin: Der Container ist selbst die Build-Engine, deshalb laufen Skripte und Tasks der App unverändert |
 | `scripts/app-runner.sh <tag>` | auf dem Runner: Image bauen, `release:deploy` im Container ausführen (`app-runner-build.sh`), Lieferung nach `dist/` holen; `--snapshot` baut HEAD ohne Tag |
 | `scripts/app-publish.sh <tag>` | die drei RPMs, das Quellarchiv und `SHA256SUMS` ans Forgejo-Release hängen; Text ist die Tag-Nachricht; wiederholbar |
@@ -276,6 +276,25 @@ jobs:
           FORGEJO_REPOSITORY: ${{ github.repository }}
         run: $COMMON/app-publish.sh "$GITHUB_REF_NAME"
 ```
+
+**App in einem Monorepo.** Die Skripte laufen im Ordner der App; gebaut wird
+das ganze Repository. `RELEASE_TAG_PREFIX` nennt, was im Tag vor der Version
+steht. Gegenüber der Vorlage ändern sich nur Name, Tags und Ordner:
+
+```yaml
+on:
+  push:
+    tags: ["sailfish-v*"]
+# …
+    env:
+      COMMON: 3rdparty/dencla-sailfish-common/scripts
+      RELEASE_TAG_PREFIX: sailfish-v
+# … in beiden Schritten nach dem Checkout:
+        working-directory: src/clients/sailfish
+```
+
+`release:prepare` und `release:deploy` müssen dasselbe Präfix setzen
+(`app_release.TAG_PREFIX`).
 
 ### Server
 
