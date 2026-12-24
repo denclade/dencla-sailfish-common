@@ -62,15 +62,18 @@ All harbour apps share one mise task scheme (`dev:`, `phone:`, `cloud:`,
 | `scripts/rpm-payload-check.py` | `check:rpm`: legal documents and license texts inside a built RPM |
 | `scripts/cloud_release.py` | `cloud:build`, `cloud:release:prepare`/`deploy`: d0b bundle, tags `cloud-v<version>` |
 | `scripts/cloud-test-containers.sh` | `cloud:test:containers` |
+| `scripts/engine-exec.sh`, `scripts/sb2-exec.sh`, `scripts/sb2-long.sh` | commands in the SDK build engine: `test`, `lupdate` |
+| `scripts/emulator.sh`, `scripts/touch.sh`, `scripts/qml-parse-check.sh` | `dev:*`: ssh/scp, gestures and QML loading on the emulator |
+| `scripts/check-qml.py` | `layers`: Silica inventory, orientations, theme colours |
 | `scripts/pb-get.sh` | `cloud:get`: PocketBase from `containers/build.env` |
 
-Tests: `python3 -m unittest discover -s tests -p 'test_*release.py'`.
+Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
 ## App screenshots and tours
 
 The [app media guide](docs/app-media-guide.md) defines shared demo-data,
 screenshot and README conventions. `scripts/capture-screenshot.py` captures
-the emulator using an app's SSH wrapper; `scripts/render-promo.py` generates
+the emulator through `scripts/emulator.sh`; `scripts/render-promo.py` generates
 thumbnails and GIF/MP4 tours from an app-specific JSON manifest.
 
 ## License

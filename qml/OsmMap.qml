@@ -20,6 +20,8 @@ import QtPositioning 5.2
 //         MapPolyline { path: ...; line.color: Theme.highlightColor }
 //     }
 //
+// The app credits "© OpenStreetMap contributors" next to the map.
+//
 // Needs, in the app: Permissions=Internet in the .desktop file, and
 // Requires qml(QtLocation), qml(QtPositioning), qt5-plugin-geoservices-osm
 // in the .spec. Every tile request tells the tile server which area is

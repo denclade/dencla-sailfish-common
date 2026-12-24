@@ -10,7 +10,7 @@
 #
 # Runs from the app's root through mise: on the host with
 # SAILFISH_SDK_PATH (bin/sfdk), in the development VM
-# (IN_SAILFISH_SANDBOX=true) through the app's scripts/engine-exec.sh.
+# (IN_SAILFISH_SANDBOX=true) through engine-exec.sh.
 #
 # SDK_RPM_DEFINES (the app's mise.toml [env]) holds rpm macros for every
 # build, "name value" separated by ";", e.g. "myapp_distribution 1".
@@ -25,8 +25,10 @@ target=$2
 
 sdk() {
     if [ "${IN_SAILFISH_SANDBOX:-}" = "true" ]; then
-        [ -x ./scripts/engine-exec.sh ] || { echo "sdk-rpm.sh: run from the app root; IN_SAILFISH_SANDBOX needs scripts/engine-exec.sh" >&2; exit 2; }
-        ./scripts/engine-exec.sh mb2 --target "$target" "$@"
+        # An app with special needs may bring its own.
+        engine_exec=./scripts/engine-exec.sh
+        [ -x "$engine_exec" ] || engine_exec="$(dirname "$0")/engine-exec.sh"
+        "$engine_exec" mb2 --target "$target" "$@"
     else
         "$SAILFISH_SDK_PATH/bin/sfdk" -c target="$target" "$@"
     fi

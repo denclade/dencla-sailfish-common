@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Dennis Burgermeister
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Capture the Sailfish emulator through the app's SSH/SCP wrapper."""
+"""Capture the Sailfish emulator through emulator.sh."""
 
 import argparse
 from pathlib import Path
@@ -14,7 +14,7 @@ import time
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--emulator", type=Path, default=Path("scripts/emulator.sh"))
+    parser.add_argument("--emulator", type=Path, default=Path(__file__).with_name("emulator.sh"))
     parser.add_argument("--settle-seconds", type=float, default=5)
     args = parser.parse_args()
     if not 0 <= args.settle_seconds <= 60:

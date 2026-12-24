@@ -119,10 +119,26 @@ Apps kopieren: dann gehört sie hierher.
 | `scripts/pb-get.sh` | `cloud:get` |
 | `scripts/rpm-payload-check.py` | `check:rpm` |
 | `scripts/capture-screenshot.py` | `dev:screenshot` |
+| `scripts/emulator.sh ssh\|scp …` | `dev:deploy`, `dev:run`, `dev:logs`, `dev:ssh`: Zugang zum Emulator |
+| `scripts/touch.sh` (mit `vtouch.c`) | `dev:touch` |
+| `scripts/qml-parse-check.sh` | `dev:qmlcheck` |
+| `scripts/check-qml.py` | `layers`: Silica-1.2-Bestand, `allowedOrientations`, Farben nur aus `Theme` |
+| `scripts/sb2-exec.sh`, `scripts/sb2-long.sh`, `scripts/engine-exec.sh` | `test`, `test:one`, `test:setup`, `lupdate`: Befehle in der Build-Engine (in sb2, lang laufend in sb2, ohne sb2) |
+| `scripts/fix_compile_commands.py` | `test`: `compile_commands.json` für den Editor |
+| `scripts/setup-host.sh` | einmal auf dem SDK-Host, aus der Wurzel der App: Hostpfad für die Entwicklungs-VM |
 
 `sdk-rpm.sh` läuft aus der Wurzel der App: auf dem Host über
 `$SAILFISH_SDK_PATH/bin/sfdk`, in der VM (`IN_SAILFISH_SANDBOX=true`)
-über das `scripts/engine-exec.sh` der App.
+über `scripts/engine-exec.sh` hier; bringt die App ein eigenes
+`scripts/engine-exec.sh` mit, gilt dieses.
+
+`engine-exec.sh`, `sb2-*.sh` und `fix_compile_commands.py` erwarten das
+Submodul unter `3rdparty/dencla-sailfish-common`: Daraus ergibt sich die
+Wurzel der App. In einem Unterordner `../$DENCLA_COMMON/scripts/…` aufrufen;
+der aktuelle Ordner bleibt in der Engine erhalten.
+
+`check-qml.py` läuft ohne SDK. Braucht eine Zeile wirklich eine feste Farbe,
+steht der Grund dahinter: `// fixed colour: <reason>`.
 `SDK_RPM_DEFINES` aus `[env]` gibt jedem `build` rpm-Makros mit
 (`"name wert"`, mehrere mit `;` getrennt, je ein `--define`). So bauen
 `dev:build`, `phone:build`, `check:harbour` und `release:deploy` dasselbe
@@ -166,6 +182,7 @@ Die Release-Tasks stehen in [releasing.md](releasing.md#mise-tasks).
 | `build:deploy <tag>` | `cloud:build [tag]`; Releases über `cloud:release:deploy` |
 | `test:containers` | `cloud:test:containers` |
 | Tags `server-v…`, `cloud-<datum>-<n>` | `cloud-v<version>`, Version in `server/VERSION` |
+| eigene Kopien von `emulator.sh`, `engine-exec.sh`, `sb2-*.sh`, `vtouch.c`, `qml-parse-check.sh`, `fix_compile_commands.py`, `setup-host.sh` | `"$DENCLA_COMMON/scripts/…"` |
 | eigene Kopie von `scripts/release.py` | `"$DENCLA_COMMON/scripts/release.py"` |
 
 Danach alle Verweise mitziehen: `README.md`, `CLAUDE.md`, `docs/`,
