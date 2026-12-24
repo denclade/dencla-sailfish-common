@@ -3,7 +3,7 @@
 
 # End-to-end encryption primitives (see vaultcrypto.h). The two C libraries
 # are vendored as upstream released them (vendor/*/, with their licences):
-# Monocypher 4.0.3 and the BLAKE3 1.8.7 reference implementation, the
+# Monocypher 4.0.3 and the BLAKE3 1.8.9 reference implementation, the
 # latter in its portable form only -- no SIMD assembly, which would need a
 # per-architecture build and gains nothing at the sizes synced here.
 enable_language(C)
