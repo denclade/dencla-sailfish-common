@@ -63,6 +63,7 @@ All harbour apps share one mise task scheme (`dev:`, `phone:`, `cloud:`,
 | `scripts/cloud_release.py` | `cloud:build`, `cloud:release:prepare`/`deploy`: d0b bundle, tags `cloud-v<version>` |
 | `scripts/cloud-test-containers.sh` | `cloud:test:containers` |
 | `scripts/engine-exec.sh`, `scripts/sb2-exec.sh`, `scripts/sb2-long.sh` | commands in the SDK build engine: `test`, `lupdate` |
+| `scripts/engine-cargo.sh`, `scripts/ide-prebuild.sh`, `cmake/CheckRustFresh.cmake` | apps with a Rust core: cargo in the build engine, the build step for Qt Creator, no outdated core in the app |
 | `scripts/emulator.sh`, `scripts/touch.sh`, `scripts/qml-parse-check.sh` | `dev:*`: ssh/scp, gestures and QML loading on the emulator |
 | `scripts/check-qml.py` | `layers`: Silica inventory, orientations, theme colours |
 | `scripts/pb-get.sh` | `cloud:get`: PocketBase from `containers/build.env` |

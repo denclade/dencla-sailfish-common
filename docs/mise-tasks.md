@@ -124,6 +124,8 @@ Apps kopieren: dann gehört sie hierher.
 | `scripts/qml-parse-check.sh` | `dev:qmlcheck` |
 | `scripts/check-qml.py` | `layers`: Silica-1.2-Bestand, `allowedOrientations`, Farben nur aus `Theme` |
 | `scripts/sb2-exec.sh`, `scripts/sb2-long.sh`, `scripts/engine-exec.sh` | `test`, `test:one`, `test:setup`, `lupdate`: Befehle in der Build-Engine (in sb2, lang laufend in sb2, ohne sb2) |
+| `scripts/engine-cargo.sh <ordner> <cargo …>` (mit `sb2-cc.sh`, `sb2-host-cc.sh`, `rust-version.sh`) | `rust:*`: cargo in der Build-Engine, außerhalb von sb2 |
+| `scripts/ide-prebuild.sh` | Build-Schritt in Qt Creator: Rust-Kern für das Target des Kits |
 | `scripts/fix_compile_commands.py` | `test`: `compile_commands.json` für den Editor |
 | `scripts/setup-host.sh` | einmal auf dem SDK-Host, aus der Wurzel der App: Hostpfad für die Entwicklungs-VM |
 
@@ -136,6 +138,14 @@ Apps kopieren: dann gehört sie hierher.
 Submodul unter `3rdparty/dencla-sailfish-common`: Daraus ergibt sich die
 Wurzel der App. In einem Unterordner `../$DENCLA_COMMON/scripts/…` aufrufen;
 der aktuelle Ordner bleibt in der Engine erhalten.
+
+**App mit Rust-Kern.** `engine-cargo.sh` nimmt die Rust-Version aus
+`rust/rust-toolchain.toml`, im Monorepo aus `../../crates/rust-toolchain.toml`;
+die Engine muss sie als `<version>-i686-unknown-linux-gnu` installiert haben.
+Die Ausgabe landet in `rust/target`. `cmake/CheckRustFresh.cmake` verhindert als
+Build-Schritt, dass ein fehlender oder veralteter Kern gelinkt wird. Die App
+behält nur `scripts/ide-prebuild.sh`, das das Skript hier aufruft: Dieser Pfad
+steht in den Kits von Qt Creator.
 
 `check-qml.py` läuft ohne SDK. Braucht eine Zeile wirklich eine feste Farbe,
 steht der Grund dahinter: `// fixed colour: <reason>`.
@@ -183,6 +193,7 @@ Die Release-Tasks stehen in [releasing.md](releasing.md#mise-tasks).
 | `test:containers` | `cloud:test:containers` |
 | Tags `server-v…`, `cloud-<datum>-<n>` | `cloud-v<version>`, Version in `server/VERSION` |
 | eigene Kopien von `emulator.sh`, `engine-exec.sh`, `sb2-*.sh`, `vtouch.c`, `qml-parse-check.sh`, `fix_compile_commands.py`, `setup-host.sh` | `"$DENCLA_COMMON/scripts/…"` |
+| eigene Kopien von `engine-cargo.sh`, `sb2-cc.sh`, `sb2-host-cc.sh`, `cmake/CheckRustFresh.cmake` | dieselben hier |
 | eigene Kopie von `scripts/release.py` | `"$DENCLA_COMMON/scripts/release.py"` |
 
 Danach alle Verweise mitziehen: `README.md`, `CLAUDE.md`, `docs/`,
